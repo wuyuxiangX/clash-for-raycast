@@ -118,19 +118,39 @@ async function fetchWithMirror(
   onProgress?: ProgressFn,
 ): Promise<Buffer> {
   const mirrors = mirrorPrefixes();
-  const candidates = [url, ...mirrors.map((p) => `${p}${url}`)];
+  const candidates = [
+    { url, source: "GitHub direct" },
+    ...mirrors.map((p) => ({
+      url: `${p}${url}`,
+      source: mirrorSourceName(p),
+    })),
+  ];
   let lastError: unknown;
   for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
     try {
-      return await fetchBytes(candidates[i], label, onProgress);
+      onProgress?.(`${label}: connecting to ${candidate.source}…`, null);
+      return await fetchBytes(
+        candidate.url,
+        `${label} via ${candidate.source}`,
+        onProgress,
+      );
     } catch (error) {
       lastError = error;
-      onProgress?.(`${label}: source ${i + 1} failed, trying next…`, null);
+      onProgress?.(`${label}: ${candidate.source} failed, trying next…`, null);
     }
   }
   throw new Error(
     `${label} download failed (direct connection and ${mirrors.length} mirror(s) all failed): ${lastError}`,
   );
+}
+
+function mirrorSourceName(prefix: string): string {
+  try {
+    return new URL(prefix).host || prefix;
+  } catch {
+    return prefix.replace(/\/+$/, "") || "mirror";
+  }
 }
 
 /** Copy a core binary (brew/manual) to BIN_PATH so everything else has one location. */
@@ -164,23 +184,6 @@ export async function resolveExistingKernel(): Promise<string | null> {
   return null;
 }
 
-/** Install the core via Homebrew; null if brew is absent or fails. */
-export async function installViaBrew(
-  onProgress?: ProgressFn,
-): Promise<string | null> {
-  const brew = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].find((p) =>
-    existsSync(p),
-  );
-  if (!brew) return null;
-  try {
-    onProgress?.("Installing via Homebrew…", null);
-    await execFileAsync(brew, ["install", "mihomo"], { timeout: 300_000 });
-  } catch {
-    return null;
-  }
-  return resolveExistingKernel();
-}
-
 export async function downloadKernel(
   version: string,
   onProgress?: ProgressFn,
@@ -196,16 +199,19 @@ export async function downloadKernel(
   );
 }
 
-/** Get the kernel: reuse an existing one, else brew, else download from GitHub. */
+/** Get the kernel: reuse an existing one, else download from GitHub/mirrors. */
 export async function ensureKernel(onProgress?: ProgressFn): Promise<void> {
+  if (isInstalled()) {
+    onProgress?.("Found installed core in Raycast data directory…", null);
+    return;
+  }
   const existing = await resolveExistingKernel();
   if (existing) {
     onProgress?.("Found an existing core install, reusing it…", null);
     return adoptKernel(existing);
   }
-  const brewed = await installViaBrew(onProgress);
-  if (brewed) return adoptKernel(brewed);
 
+  onProgress?.("Resolving latest core version…", null);
   const latest = await getLatestVersion();
   onProgress?.(`core v${latest}`, 0);
   await downloadKernel(latest, onProgress);

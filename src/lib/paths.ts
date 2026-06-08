@@ -6,6 +6,7 @@ export const SUPPORT_DIR = environment.supportPath;
 export const BIN_PATH = join(SUPPORT_DIR, "mihomo");
 export const CONFIG_PATH = join(SUPPORT_DIR, "config.yaml");
 export const STORE_PATH = join(SUPPORT_DIR, "store.json");
+export const INSTALL_PROGRESS_PATH = join(SUPPORT_DIR, "install-progress.json");
 export const PROVIDERS_DIR = join(SUPPORT_DIR, "providers");
 export const LOG_OUT = join(SUPPORT_DIR, "mihomo.out.log");
 export const LOG_ERR = join(SUPPORT_DIR, "mihomo.err.log");

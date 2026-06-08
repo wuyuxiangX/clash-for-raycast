@@ -11,6 +11,7 @@ import {
   Toast,
 } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
+import { useState } from "react";
 import { useHealth } from "./hooks/useHealth";
 import { getApi, waitForCore } from "./lib/api";
 import {
@@ -21,6 +22,14 @@ import {
   testConfig,
 } from "./lib/binary";
 import { writeConfig } from "./lib/config";
+import {
+  createInstallProgress,
+  formatInstallProgress,
+  InstallProgress,
+  isVisibleInstallProgress,
+  readInstallProgress,
+  writeInstallProgress,
+} from "./lib/install-progress";
 import * as launchd from "./lib/launchd";
 import { CONFIG_PATH, LOG_ERR, SUPPORT_DIR } from "./lib/paths";
 import { readStore } from "./lib/store";
@@ -43,32 +52,79 @@ export default function Setup() {
   const { health, isLoading, revalidate } = useHealth();
   const { data: version, revalidate: revalidateVersion } =
     usePromise(getInstalledVersion);
+  const { data: savedProgress, revalidate: revalidateProgress } =
+    usePromise(readInstallProgress);
+  const [liveProgress, setLiveProgress] = useState<InstallProgress | null>(
+    null,
+  );
+  const installProgress = liveProgress ?? savedProgress;
 
   async function installKernel() {
     const toast = await showToast({
       style: Toast.Style.Animated,
       title: "Installing Clash core & geodata",
       message: "Checking for an existing install…",
+      primaryAction: {
+        title: "Open Setup",
+        onAction: () =>
+          launchCommand({ name: "setup", type: LaunchType.UserInitiated }),
+      },
     });
+    let progress = createInstallProgress("Checking for an existing install…");
+    let writeQueue = Promise.resolve();
+    const updateToast = (next: InstallProgress) => {
+      toast.style =
+        next.status === "running"
+          ? Toast.Style.Animated
+          : next.status === "success"
+            ? Toast.Style.Success
+            : Toast.Style.Failure;
+      toast.title =
+        next.status === "running" && next.percent !== null
+          ? `${next.title} ${next.percent}%`
+          : next.title;
+      toast.message = next.detail;
+    };
+    const publishProgress = (patch: Partial<InstallProgress>) => {
+      progress = { ...progress, ...patch, updatedAt: new Date().toISOString() };
+      setLiveProgress(progress);
+      updateToast(progress);
+      const snapshot = progress;
+      writeQueue = writeQueue
+        .catch(() => {})
+        .then(() => writeInstallProgress(snapshot));
+      return writeQueue;
+    };
+    await publishProgress({});
     const onProgress = (label: string, percent: number | null) => {
-      toast.message = percent === null ? label : `${label} ${percent}%`;
+      void publishProgress({ detail: label, percent });
     };
     try {
-      // detect existing → brew → mirror download (handled inside ensureKernel)
+      // detect existing → mirror download (handled inside ensureKernel)
       await ensureKernel(onProgress);
       if (!isGeodataInstalled()) await downloadGeodata(onProgress);
       const installed = await getInstalledVersion();
-      toast.style = Toast.Style.Success;
-      toast.title = installed
-        ? `Core v${installed} installed`
-        : "Core installed";
-      toast.message = "";
+      await writeQueue;
+      await publishProgress({
+        status: "success",
+        title: installed ? `Core v${installed} installed` : "Core installed",
+        detail: "Ready",
+        percent: 100,
+      });
     } catch (error) {
-      toast.style = Toast.Style.Failure;
-      toast.title = "Install failed";
-      toast.message = error instanceof Error ? error.message : String(error);
+      const message = error instanceof Error ? error.message : String(error);
+      await writeQueue;
+      await publishProgress({
+        status: "failure",
+        title: "Install failed",
+        detail: message,
+        percent: null,
+        error: message,
+      });
     }
+    await writeQueue;
     revalidateVersion();
+    revalidateProgress();
     revalidate();
   }
 
@@ -235,6 +291,32 @@ export default function Setup() {
 
   return (
     <List isLoading={isLoading} navigationTitle="Clash Setup">
+      {isVisibleInstallProgress(installProgress) && (
+        <List.Section title="Install Progress">
+          <List.Item
+            title={installProgress.title}
+            subtitle={formatInstallProgress(installProgress)}
+            icon={
+              installProgress.status === "running"
+                ? { source: Icon.CircleProgress, tintColor: Color.Blue }
+                : installProgress.status === "success"
+                  ? { source: Icon.CheckCircle, tintColor: Color.Green }
+                  : { source: Icon.XMarkCircle, tintColor: Color.Red }
+            }
+            accessories={[
+              {
+                text:
+                  installProgress.status === "running"
+                    ? "Running"
+                    : installProgress.status === "success"
+                      ? "Done"
+                      : "Failed",
+              },
+            ]}
+            actions={<ActionPanel>{commonSections()}</ActionPanel>}
+          />
+        </List.Section>
+      )}
       {health?.portConflict && (
         <List.Section title="⚠️ Port Conflict">
           <List.Item
