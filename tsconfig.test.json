@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/lib/config-model.ts",
+    "src/lib/store-validation.ts",
+    "src/lib/types.ts",
+    "test/**/*.ts"
+  ],
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": ".tmp-test",
+    "types": ["node"]
+  }
+}

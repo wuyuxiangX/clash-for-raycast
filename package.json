@@ -1,0 +1,95 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "clash-for-raycast",
+  "description": "Manage Clash from Raycast: system proxy, subscriptions, node switching",
+  "license": "MIT",
+  "scripts": {
+    "dev": "ray develop",
+    "lint": "ray lint",
+    "fix-lint": "ray lint --fix",
+    "test": "rm -rf .tmp-test && tsc --project tsconfig.test.json && node --test .tmp-test/test/*.test.js",
+    "build": "ray build",
+    "publish": "npx @raycast/api@latest publish",
+    "prepublishOnly": "echo \"\\n\\nIt seems like you are trying to publish the Raycast extension to npm.\\n\\nIf you did intend to publish it to npm, remove the \\`prepublishOnly\\` script and rerun \\`npm publish\\` again.\\nIf you wanted to publish it to the Raycast Store instead, use \\`npm run publish\\` instead.\\n\\n\" && exit 1"
+  },
+  "dependencies": {
+    "@raycast/api": "^1.103.0",
+    "@raycast/utils": "^2.2.1",
+    "js-yaml": "^4.2.0"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.0.4",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "22.19.17",
+    "@types/react": "19.0.10",
+    "eslint": "^9.22.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.2"
+  },
+  "icon": "extension-icon.png",
+  "commands": [
+    {
+      "name": "dashboard",
+      "title": "Clash Dashboard",
+      "description": "Control center: system proxy, outbound mode, proxy groups and subscriptions",
+      "mode": "view"
+    },
+    {
+      "name": "setup",
+      "title": "Clash Setup",
+      "description": "Bootstrap the Clash core, health check and diagnostics",
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "mixedPort",
+      "title": "Mixed Port",
+      "description": "HTTP/SOCKS port the core listens on.",
+      "type": "textfield",
+      "required": false,
+      "default": "7890"
+    },
+    {
+      "name": "controllerPort",
+      "title": "Controller Port",
+      "description": "Core REST API port.",
+      "type": "textfield",
+      "required": false,
+      "default": "9090"
+    },
+    {
+      "name": "latencyTestUrl",
+      "title": "Latency Test URL",
+      "description": "URL for latency tests. Switch to https://cp.cloudflare.com if gstatic is blocked.",
+      "type": "textfield",
+      "required": false,
+      "default": "https://www.gstatic.com/generate_204"
+    },
+    {
+      "name": "downloadMirror",
+      "title": "GitHub Download Mirror",
+      "description": "GitHub mirror prefix used when direct downloads fail.",
+      "type": "textfield",
+      "required": false,
+      "default": "https://ghfast.top/"
+    },
+    {
+      "name": "allowLan",
+      "title": "Allow LAN",
+      "label": "Allow LAN access",
+      "description": "Other devices on your network can use this proxy.",
+      "type": "checkbox",
+      "required": false,
+      "default": false
+    }
+  ],
+  "title": "Clash for Raycast",
+  "author": "wuyuxiangX",
+  "platforms": [
+    "macOS"
+  ],
+  "categories": [
+    "Applications"
+  ]
+}
