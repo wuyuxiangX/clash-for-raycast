@@ -16,14 +16,15 @@ import {
 } from "@raycast/api";
 import { useCachedPromise, usePromise } from "@raycast/utils";
 import { useEffect, useRef, useState } from "react";
+import { SubscriptionForm } from "./components/subscription-form";
 import { getApi, waitForCore } from "./lib/api";
-import { providerKey, TOP_GROUP, writeConfig } from "./lib/config";
+import { applyStore, ApplyStoreResult } from "./lib/apply-store";
+import { providerKey, TOP_GROUP } from "./lib/config";
 import { checkHealth } from "./lib/health";
 import { getPrefs } from "./lib/preferences";
 import * as launchd from "./lib/launchd";
 import { LOG_ERR } from "./lib/paths";
 import {
-  addSubscription,
   makeCustomGroupDefault,
   readStore,
   removeCustomGroup,
@@ -36,7 +37,6 @@ import {
   CustomGroup,
   ProviderInfo,
   ProxyInfo,
-  Store,
   Subscription,
 } from "./lib/types";
 
@@ -72,22 +72,17 @@ const NEW_GROUP_SHORTCUT: Keyboard.Shortcut = {
   modifiers: ["cmd", "shift"],
   key: "n",
 };
+const ALL_FILTER = "all";
+
+type ProxyGroupFilter = "all" | "in-use" | "builtin" | "custom";
+type NodeSection = {
+  id: string;
+  title: string;
+  nodes: ProxyInfo[];
+  selectable: boolean;
+};
 
 type ToastHandle = Awaited<ReturnType<typeof showToast>>;
-type ApplyStoreResult = { reload: "reloaded" | "deferred" };
-
-/**
- * Rewrite config.yaml from the store. If the core was already reachable, reload
- * it and surface reload failures; otherwise the config is saved for next start.
- */
-async function applyStore(store: Store): Promise<ApplyStoreResult> {
-  const before = await checkHealth().catch(() => undefined);
-  await writeConfig(store);
-  if (!before?.apiReachable) return { reload: "deferred" };
-  const api = await getApi();
-  await api.reload();
-  return { reload: "reloaded" };
-}
 
 function updateApplyStoreToast(
   toast: ToastHandle,
@@ -149,29 +144,57 @@ function GroupSelect({
   onChanged: () => void;
 }) {
   const { pop } = useNavigation();
+  const [nodeFilter, setNodeFilter] = useState(ALL_FILTER);
   const { data, isLoading, revalidate } = useCachedPromise(
     async (groupName: string) => {
       const api = await getApi();
-      const proxies = await api.proxies();
+      const [proxies, providers, store] = await Promise.all([
+        api.proxies(),
+        api.providers().catch(() => ({})),
+        readStore().catch(() => undefined),
+      ]);
       const g = proxies[groupName];
+      const sourceByNode = new Map<string, { id: string; title: string }>();
+      for (const sub of store?.subscriptions ?? []) {
+        const provider = providers[providerKey(sub)];
+        for (const node of provider?.proxies ?? []) {
+          if (!sourceByNode.has(node.name)) {
+            sourceByNode.set(node.name, {
+              id: `source:${sub.id}`,
+              title: sub.name,
+            });
+          }
+        }
+      }
       // Expand one level: a member that is itself a group (the hidden
       // per-provider subgroups of a "Prefer a Provider" group) becomes its
       // own section of real nodes, so the user always sees actual nodes.
-      const sections: { title: string; nodes: ProxyInfo[] }[] = [];
-      const direct: ProxyInfo[] = [];
+      const directSections = new Map<string, NodeSection>();
+      const expandedSections: NodeSection[] = [];
+      const unknownSource = { id: "source:unknown", title: "Other" };
       for (const name of g?.all ?? []) {
         const member = proxies[name];
         if (!member) continue;
         if (member.all?.length) {
-          sections.push({
+          expandedSections.push({
+            id: `group:${name}`,
             title: name,
             nodes: member.all.map((n) => proxies[n]).filter(Boolean),
+            selectable: false,
           });
         } else {
-          direct.push(member);
+          const source = sourceByNode.get(member.name) ?? unknownSource;
+          if (!directSections.has(source.id)) {
+            directSections.set(source.id, {
+              ...source,
+              nodes: [],
+              selectable: true,
+            });
+          }
+          directSections.get(source.id)?.nodes.push(member);
         }
       }
-      if (direct.length) sections.unshift({ title: groupName, nodes: direct });
+      const sections = [...directSections.values(), ...expandedSections];
       const exit = resolveChain(proxies, groupName).at(-1);
       return { type: g?.type, now: g?.now, exit, sections };
     },
@@ -179,9 +202,13 @@ function GroupSelect({
   );
 
   // A manual pick is only valid (and only sticks) when the node is a *direct*
-  // member of a Selector group — the section we synthesized from the group's
-  // own `all`. Expanded subgroup nodes can't be selected on this group.
+  // member of a Selector group. Expanded subgroup nodes can't be selected on
+  // this group.
   const manual = data?.type === "Selector";
+  const visibleSections =
+    data?.sections.filter(
+      (section) => nodeFilter === ALL_FILTER || section.id === nodeFilter,
+    ) ?? [];
 
   async function select(name: string) {
     await withToast(`Switched to ${name}`, async () => {
@@ -205,9 +232,27 @@ function GroupSelect({
       isLoading={isLoading}
       navigationTitle={group}
       searchBarPlaceholder="Search nodes…"
+      searchBarAccessory={
+        data?.sections.length ? (
+          <List.Dropdown
+            tooltip="Filter Nodes"
+            value={nodeFilter}
+            onChange={setNodeFilter}
+          >
+            <List.Dropdown.Item title="All Sources" value={ALL_FILTER} />
+            {data.sections.map((section) => (
+              <List.Dropdown.Item
+                key={section.id}
+                title={section.title}
+                value={section.id}
+              />
+            ))}
+          </List.Dropdown>
+        ) : null
+      }
     >
-      {data?.sections.map((section) => {
-        const canSelect = manual && section.title === group;
+      {visibleSections.map((section) => {
+        const canSelect = manual && section.selectable;
         return (
           <List.Section key={section.title} title={section.title}>
             {[...section.nodes].sort(byDelay).map((node) => {
@@ -254,6 +299,12 @@ function GroupSelect({
           </List.Section>
         );
       })}
+      {data && visibleSections.length === 0 && (
+        <List.EmptyView
+          title="No nodes"
+          description="No nodes match the filter"
+        />
+      )}
     </List>
   );
 }
@@ -575,68 +626,6 @@ function CustomGroupPicker({
   );
 }
 
-function SubscriptionForm({
-  existing,
-  onDone,
-}: {
-  existing?: Subscription;
-  onDone: () => void;
-}) {
-  const { pop } = useNavigation();
-  return (
-    <Form
-      navigationTitle={existing ? "Edit Subscription" : "Add Subscription"}
-      actions={
-        <ActionPanel>
-          <Action.SubmitForm
-            title={existing ? "Save" : "Add"}
-            onSubmit={async (values: { name: string; url: string }) => {
-              const name = values.name.trim();
-              const url = values.url.trim();
-              if (!name || !url.startsWith("http")) {
-                await showToast({
-                  style: Toast.Style.Failure,
-                  title: "Name and a valid subscription URL are required",
-                });
-                return;
-              }
-              const saved = await withToast(
-                existing ? "Saving subscription" : `Adding ${name}`,
-                async (toast) => {
-                  const store = existing
-                    ? await updateSubscription(existing.id, { name, url })
-                    : await addSubscription(name, url);
-                  updateApplyStoreToast(
-                    toast,
-                    await applyStore(store),
-                    existing ? "Subscription saved" : `Added ${name}`,
-                  );
-                },
-              );
-              if (!saved) return;
-              pop();
-              onDone();
-            }}
-          />
-        </ActionPanel>
-      }
-    >
-      <Form.TextField
-        id="name"
-        title="Name"
-        placeholder="Provider name (used as group prefix)"
-        defaultValue={existing?.name}
-      />
-      <Form.TextField
-        id="url"
-        title="Subscription URL"
-        placeholder="https://…"
-        defaultValue={existing?.url}
-      />
-    </Form>
-  );
-}
-
 /** Follow a group's `now` chain; returns the names below it (route → exit node). */
 function resolveChain(
   proxies: Record<string, ProxyInfo>,
@@ -703,6 +692,7 @@ export default function Dashboard() {
 
   const ready = data?.health.stage === "ready" && data?.health.apiReachable;
   const [restarting, setRestarting] = useState(false);
+  const [groupFilter, setGroupFilter] = useState<ProxyGroupFilter>("all");
 
   // Self-heal: when the service is loaded but not answering yet (slow cold
   // start after a restart), keep re-checking until it comes up, so the view
@@ -895,6 +885,7 @@ export default function Dashboard() {
                 shortcut={Keyboard.Shortcut.Common.Refresh}
                 onAction={() => revalidate()}
               />
+              {newSubscriptionAction()}
               <Action
                 title="Restart Core"
                 icon={Icon.Power}
@@ -922,11 +913,42 @@ export default function Dashboard() {
     );
   }
 
+  const proxyGroups = (data?.groups ?? [])
+    .filter((group) => group.name !== TOP_GROUP)
+    .filter((group) => {
+      const custom = data?.store.customGroups.find(
+        (g) => g.name === group.name,
+      );
+      const inUse = data?.route[0] === group.name;
+      switch (groupFilter) {
+        case "in-use":
+          return inUse;
+        case "builtin":
+          return !custom;
+        case "custom":
+          return Boolean(custom);
+        default:
+          return true;
+      }
+    });
+
   return (
     <List
       isLoading={isLoading}
       navigationTitle="Clash Dashboard"
       searchBarPlaceholder="Search groups and subscriptions…"
+      searchBarAccessory={
+        <List.Dropdown
+          tooltip="Filter Proxy Groups"
+          value={groupFilter}
+          onChange={(value) => setGroupFilter(value as ProxyGroupFilter)}
+        >
+          <List.Dropdown.Item title="All Groups" value="all" />
+          <List.Dropdown.Item title="In Use" value="in-use" />
+          <List.Dropdown.Item title="Built-in" value="builtin" />
+          <List.Dropdown.Item title="Custom" value="custom" />
+        </List.Dropdown>
+      }
     >
       <List.Section title="Status">
         <List.Item
@@ -1038,127 +1060,122 @@ export default function Dashboard() {
       </List.Section>
 
       <List.Section title="Proxy Groups">
-        {data?.groups
-          .filter((group) => group.name !== TOP_GROUP)
-          .map((group) => {
-            const custom = data.store.customGroups.find(
-              (g) => g.name === group.name,
-            );
-            const exit = data.leaf[group.name];
-            const inUse = data.route[0] === group.name;
-            const accessories: List.Item.Accessory[] = [];
-            if (inUse)
-              accessories.push({
-                tag: { value: "In Use", color: Color.Green },
-              });
-            accessories.push({ tag: strategyLabel(group, custom) });
-            return (
-              <List.Item
-                key={group.name}
-                title={group.name}
-                subtitle={
-                  exit && exit !== group.now
-                    ? `${group.now} → ${exit}`
-                    : group.now
-                }
-                icon={custom ? Icon.Star : Icon.Layers}
-                accessories={accessories}
-                actions={
-                  <ActionPanel>
+        {proxyGroups.map((group) => {
+          const custom = data.store.customGroups.find(
+            (g) => g.name === group.name,
+          );
+          const exit = data.leaf[group.name];
+          const inUse = data.route[0] === group.name;
+          const accessories: List.Item.Accessory[] = [];
+          if (inUse)
+            accessories.push({
+              tag: { value: "In Use", color: Color.Green },
+            });
+          accessories.push({ tag: strategyLabel(group, custom) });
+          return (
+            <List.Item
+              key={group.name}
+              title={group.name}
+              subtitle={
+                exit && exit !== group.now
+                  ? `${group.now} → ${exit}`
+                  : group.now
+              }
+              icon={custom ? Icon.Star : Icon.Layers}
+              accessories={accessories}
+              actions={
+                <ActionPanel>
+                  <Action.Push
+                    title="Open Group (View Nodes)"
+                    icon={Icon.List}
+                    target={
+                      <GroupSelect group={group.name} onChanged={revalidate} />
+                    }
+                  />
+                  {!inUse && (
+                    <Action
+                      title="Set as Default Route"
+                      icon={Icon.Compass}
+                      shortcut={{ modifiers: ["cmd"], key: "d" }}
+                      onAction={() => setDefaultRoute(group, custom)}
+                    />
+                  )}
+                  <Action
+                    title="Test Latency"
+                    icon={Icon.Gauge}
+                    shortcut={TEST_LATENCY_SHORTCUT}
+                    onAction={async () => {
+                      await withToast(
+                        `Testing latency of ${group.name}`,
+                        async () => {
+                          const api = await getApi();
+                          await api.groupDelay(group.name);
+                        },
+                      );
+                      revalidate();
+                    }}
+                  />
+                  {custom && (
                     <Action.Push
-                      title="Open Group (View Nodes)"
-                      icon={Icon.List}
+                      title="Edit Custom Group"
+                      icon={Icon.Pencil}
+                      shortcut={Keyboard.Shortcut.Common.Edit}
                       target={
-                        <GroupSelect
-                          group={group.name}
-                          onChanged={revalidate}
+                        <CustomGroupPicker
+                          existing={custom}
+                          onDone={revalidate}
                         />
                       }
                     />
-                    {!inUse && (
-                      <Action
-                        title="Set as Default Route"
-                        icon={Icon.Compass}
-                        shortcut={{ modifiers: ["cmd"], key: "d" }}
-                        onAction={() => setDefaultRoute(group, custom)}
-                      />
-                    )}
-                    <Action
-                      title="Test Latency"
-                      icon={Icon.Gauge}
-                      shortcut={TEST_LATENCY_SHORTCUT}
-                      onAction={async () => {
-                        await withToast(
-                          `Testing latency of ${group.name}`,
-                          async () => {
-                            const api = await getApi();
-                            await api.groupDelay(group.name);
-                          },
-                        );
-                        revalidate();
-                      }}
+                  )}
+                  <ActionPanel.Section title="Custom Groups">
+                    <Action.Push
+                      title="New Custom Group"
+                      icon={Icon.Plus}
+                      shortcut={NEW_GROUP_SHORTCUT}
+                      target={<CustomGroupPicker onDone={revalidate} />}
                     />
                     {custom && (
-                      <Action.Push
-                        title="Edit Custom Group"
-                        icon={Icon.Pencil}
-                        shortcut={Keyboard.Shortcut.Common.Edit}
-                        target={
-                          <CustomGroupPicker
-                            existing={custom}
-                            onDone={revalidate}
-                          />
-                        }
+                      <Action
+                        title="Remove Custom Group"
+                        icon={Icon.Trash}
+                        style={Action.Style.Destructive}
+                        shortcut={Keyboard.Shortcut.Common.Remove}
+                        onAction={async () => {
+                          if (
+                            await confirmAlert({
+                              title: `Remove custom group “${custom.name}”?`,
+                              primaryAction: {
+                                title: "Remove",
+                                style: Alert.ActionStyle.Destructive,
+                              },
+                            })
+                          ) {
+                            await withToast(
+                              `Removing ${custom.name}`,
+                              async (toast) => {
+                                const store = await removeCustomGroup(
+                                  custom.id,
+                                );
+                                updateApplyStoreToast(
+                                  toast,
+                                  await applyStore(store),
+                                  `Removed ${custom.name}`,
+                                );
+                              },
+                            );
+                            revalidate();
+                          }
+                        }}
                       />
                     )}
-                    <ActionPanel.Section title="Custom Groups">
-                      <Action.Push
-                        title="New Custom Group"
-                        icon={Icon.Plus}
-                        shortcut={NEW_GROUP_SHORTCUT}
-                        target={<CustomGroupPicker onDone={revalidate} />}
-                      />
-                      {custom && (
-                        <Action
-                          title="Remove Custom Group"
-                          icon={Icon.Trash}
-                          style={Action.Style.Destructive}
-                          shortcut={Keyboard.Shortcut.Common.Remove}
-                          onAction={async () => {
-                            if (
-                              await confirmAlert({
-                                title: `Remove custom group “${custom.name}”?`,
-                                primaryAction: {
-                                  title: "Remove",
-                                  style: Alert.ActionStyle.Destructive,
-                                },
-                              })
-                            ) {
-                              await withToast(
-                                `Removing ${custom.name}`,
-                                async (toast) => {
-                                  const store = await removeCustomGroup(
-                                    custom.id,
-                                  );
-                                  updateApplyStoreToast(
-                                    toast,
-                                    await applyStore(store),
-                                    `Removed ${custom.name}`,
-                                  );
-                                },
-                              );
-                              revalidate();
-                            }
-                          }}
-                        />
-                      )}
-                    </ActionPanel.Section>
-                    {maintenanceSection()}
-                  </ActionPanel>
-                }
-              />
-            );
-          })}
+                  </ActionPanel.Section>
+                  {maintenanceSection()}
+                </ActionPanel>
+              }
+            />
+          );
+        })}
       </List.Section>
 
       <List.Section title="Subscriptions">

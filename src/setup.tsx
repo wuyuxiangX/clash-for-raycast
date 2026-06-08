@@ -12,6 +12,7 @@ import {
 } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
 import { useState } from "react";
+import { SubscriptionForm } from "./components/subscription-form";
 import { useHealth } from "./hooks/useHealth";
 import { getApi, waitForCore } from "./lib/api";
 import {
@@ -345,16 +346,11 @@ export default function Setup() {
             health.hasSubscriptions,
             "Configured",
             "None → add a subscription",
-            <Action
+            <Action.Push
               title="Add Subscription"
               icon={Icon.Plus}
               shortcut={Keyboard.Shortcut.Common.New}
-              onAction={() =>
-                launchCommand({
-                  name: "dashboard",
-                  type: LaunchType.UserInitiated,
-                })
-              }
+              target={<SubscriptionForm onDone={revalidate} />}
             />,
           )}
           {checkItem(
