@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { getRuntime } from "./store";
+import { isExpectedSystemProxy, parseScutilProxy } from "./system-proxy-state";
 
 const execFileAsync = promisify(execFile);
 
@@ -57,13 +58,10 @@ export async function disableSystemProxy(): Promise<void> {
   }
 }
 
-export async function isSystemProxyEnabled(): Promise<boolean> {
-  const services = await listServices();
-  if (services.length === 0) return false;
-  // Checking the first active service is enough: we always set all of them together
-  const { stdout } = await execFileAsync("networksetup", [
-    "-getwebproxy",
-    services[0],
-  ]);
-  return /Enabled:\s*Yes/.test(stdout);
+export async function isSystemProxyEnabled(
+  expectedMixedPort?: number,
+): Promise<boolean> {
+  const mixedPort = expectedMixedPort ?? (await getRuntime()).mixedPort;
+  const { stdout } = await execFileAsync("scutil", ["--proxy"]);
+  return isExpectedSystemProxy(parseScutilProxy(stdout), mixedPort);
 }

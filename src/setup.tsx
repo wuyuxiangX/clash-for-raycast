@@ -177,10 +177,10 @@ export default function Setup() {
         </ActionPanel.Section>
         <ActionPanel.Section title="System Proxy">
           <Action
-            title="Enable System Proxy"
+            title="Re-Apply System Proxy"
             icon={Icon.Globe}
             onAction={async () => {
-              await run("Enable system proxy", enableSystemProxy);
+              await run("Re-apply system proxy", enableSystemProxy);
               revalidate();
             }}
           />
@@ -223,6 +223,15 @@ export default function Setup() {
       </>
     );
   }
+
+  const systemProxyFailText = health?.apiReachable
+    ? "Disabled - browser bypasses Clash"
+    : "Disabled";
+  const systemProxyActionTitle = health?.systemProxyOn
+    ? "Disable System Proxy"
+    : health?.apiReachable
+      ? "Re-Apply System Proxy"
+      : "Enable System Proxy";
 
   return (
     <List isLoading={isLoading} navigationTitle="Clash Setup">
@@ -307,19 +316,15 @@ export default function Setup() {
             "System Proxy",
             health.systemProxyOn,
             "Enabled",
-            "Disabled",
+            systemProxyFailText,
             <Action
-              title={
-                health.systemProxyOn
-                  ? "Disable System Proxy"
-                  : "Enable System Proxy"
-              }
+              title={systemProxyActionTitle}
               icon={health.systemProxyOn ? Icon.XMarkCircle : Icon.Globe}
               onAction={async () => {
                 await run(
                   health.systemProxyOn
                     ? "Disable system proxy"
-                    : "Enable system proxy",
+                    : "Re-apply system proxy",
                   health.systemProxyOn ? disableSystemProxy : enableSystemProxy,
                 );
                 revalidate();

@@ -738,6 +738,17 @@ export default function Dashboard() {
     revalidate();
   }
 
+  const systemProxySubtitle = data?.health.systemProxyOn
+    ? `Browser traffic uses 127.0.0.1:${data.prefs.mixedPort}`
+    : data?.health.apiReachable
+      ? "Browser traffic bypasses Clash"
+      : "Core is not ready";
+  const systemProxyActionTitle = data?.health.systemProxyOn
+    ? "Disable System Proxy"
+    : data?.health.apiReachable
+      ? "Re-Apply System Proxy"
+      : "Enable System Proxy";
+
   async function regenerateConfig() {
     await withToast("Regenerating config", async (toast) => {
       updateApplyStoreToast(
@@ -920,6 +931,7 @@ export default function Dashboard() {
       <List.Section title="Status">
         <List.Item
           title="System Proxy"
+          subtitle={systemProxySubtitle}
           icon={
             data?.health.systemProxyOn
               ? { source: Icon.CheckCircle, tintColor: Color.Green }
@@ -935,11 +947,7 @@ export default function Dashboard() {
           actions={
             <ActionPanel>
               <Action
-                title={
-                  data?.health.systemProxyOn
-                    ? "Disable System Proxy"
-                    : "Enable System Proxy"
-                }
+                title={systemProxyActionTitle}
                 icon={Icon.Globe}
                 onAction={toggleSystemProxy}
               />

@@ -2,6 +2,7 @@
   "extends": "./tsconfig.json",
   "include": [
     "src/lib/config-model.ts",
+    "src/lib/system-proxy-state.ts",
     "src/lib/store-validation.ts",
     "src/lib/types.ts",
     "test/**/*.ts"

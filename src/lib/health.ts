@@ -37,7 +37,7 @@ export async function checkHealth(): Promise<HealthState> {
       Promise.resolve(existsSync(CONFIG_PATH)),
       isLoaded(),
       probeController(runtime.controllerPort, api),
-      isSystemProxyEnabled().catch(() => false),
+      isSystemProxyEnabled(runtime.mixedPort).catch(() => false),
     ]);
 
   const hasSubscriptions = store.subscriptions.some((s) => s.enabled);
