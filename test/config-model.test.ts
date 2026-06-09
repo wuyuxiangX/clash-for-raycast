@@ -23,6 +23,7 @@ interface ProxyGroupConfig {
 interface GeneratedConfig {
   "proxy-providers": Record<string, object>;
   "proxy-groups": ProxyGroupConfig[];
+  rules: string[];
 }
 
 const prefs: ConfigPrefs = {
@@ -45,11 +46,13 @@ function sub(id: string, name: string, enabled = true): Subscription {
 function store(
   subscriptions: Subscription[],
   customGroups: CustomGroup[] = [],
+  customRules: string[] = [],
 ): Store {
   return {
     runtime: { mixedPort: 7890, controllerPort: 9090, secret: "secret" },
     subscriptions,
     customGroups,
+    customRules,
   };
 }
 
@@ -181,5 +184,29 @@ describe("buildConfigFromProviderNodes", () => {
     );
 
     assert.equal(group(cfg, "Picked").filter, "^(live)$");
+  });
+
+  it("routes raycast.com DIRECT before the MATCH catch-all", () => {
+    const cfg = config(buildConfigFromProviderNodes(store([]), prefs, null));
+
+    const directIdx = cfg.rules.indexOf("DOMAIN-SUFFIX,raycast.com,DIRECT");
+    const matchIdx = cfg.rules.indexOf(`MATCH,${TOP_GROUP}`);
+    assert.ok(directIdx >= 0, "expected a raycast.com DIRECT rule");
+    assert.ok(directIdx < matchIdx, "raycast rule must precede MATCH");
+  });
+
+  it("injects custom rules ahead of the built-in defaults", () => {
+    const cfg = config(
+      buildConfigFromProviderNodes(
+        store([], [], ["DOMAIN-SUFFIX,example.com,REJECT"]),
+        prefs,
+        null,
+      ),
+    );
+
+    const customIdx = cfg.rules.indexOf("DOMAIN-SUFFIX,example.com,REJECT");
+    const cnIdx = cfg.rules.indexOf("GEOSITE,cn,DIRECT");
+    assert.ok(customIdx >= 0, "expected the custom rule to be present");
+    assert.ok(customIdx < cnIdx, "custom rules must precede built-in defaults");
   });
 });

@@ -18,6 +18,7 @@ function defaultStore(): Store {
     },
     subscriptions: [],
     customGroups: [],
+    customRules: [],
   };
 }
 
@@ -31,6 +32,7 @@ export async function readStore(): Promise<Store> {
       (g) => Array.isArray(g.nodes) && g.nodes.length > 0,
     );
     store.customGroups.forEach((g) => (g.strategy ??= "url-test"));
+    store.customRules ??= [];
     return store;
   } catch (error) {
     if (
@@ -121,6 +123,52 @@ export async function makeCustomGroupDefault(id: string): Promise<Store> {
   if (idx > 0) {
     const [g] = store.customGroups.splice(idx, 1);
     store.customGroups.unshift(g);
+  }
+  await writeStore(store);
+  return store;
+}
+
+export async function addCustomRule(rule: string): Promise<Store> {
+  const store = await readStore();
+  store.customRules.push(rule);
+  await writeStore(store);
+  return store;
+}
+
+export async function updateCustomRule(
+  index: number,
+  rule: string,
+): Promise<Store> {
+  const store = await readStore();
+  if (index >= 0 && index < store.customRules.length) {
+    store.customRules[index] = rule;
+  }
+  await writeStore(store);
+  return store;
+}
+
+export async function removeCustomRule(index: number): Promise<Store> {
+  const store = await readStore();
+  store.customRules.splice(index, 1);
+  await writeStore(store);
+  return store;
+}
+
+/** Move a custom rule up (dir -1) or down (dir +1) to change its priority. */
+export async function moveCustomRule(
+  index: number,
+  dir: -1 | 1,
+): Promise<Store> {
+  const store = await readStore();
+  const target = index + dir;
+  if (
+    index >= 0 &&
+    index < store.customRules.length &&
+    target >= 0 &&
+    target < store.customRules.length
+  ) {
+    const [r] = store.customRules.splice(index, 1);
+    store.customRules.splice(target, 0, r);
   }
   await writeStore(store);
   return store;

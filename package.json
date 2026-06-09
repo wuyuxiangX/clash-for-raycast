@@ -39,6 +39,12 @@
       "title": "Clash Setup",
       "description": "Bootstrap the Clash core, health check and diagnostics",
       "mode": "view"
+    },
+    {
+      "name": "rules",
+      "title": "Clash Rules",
+      "description": "Manage custom Clash routing rules",
+      "mode": "view"
     }
   ],
   "preferences": [

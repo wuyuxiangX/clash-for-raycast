@@ -181,6 +181,8 @@ export function buildConfigFromProviderNodes(
     "proxy-groups": proxyGroups,
     rules: [
       "GEOSITE,category-ads-all,REJECT",
+      ...(store.customRules ?? []),
+      "DOMAIN-SUFFIX,raycast.com,DIRECT",
       "GEOSITE,cn,DIRECT",
       "GEOIP,CN,DIRECT,no-resolve",
       `MATCH,${TOP_GROUP}`,

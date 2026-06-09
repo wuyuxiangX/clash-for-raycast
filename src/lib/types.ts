@@ -32,6 +32,8 @@ export interface Store {
   runtime: RuntimeConfig;
   subscriptions: Subscription[];
   customGroups: CustomGroup[];
+  /** User-defined Clash rules, each a full rule string (e.g. "DOMAIN-SUFFIX,example.com,DIRECT"). */
+  customRules: string[];
 }
 
 /** A node or group as returned by GET /proxies */
