@@ -230,6 +230,64 @@ describe("buildConfigFromProviderNodes", () => {
     assert.ok(customIdx >= 0, "expected the custom rule to be present");
     assert.ok(customIdx < adsIdx, "custom rules must precede built-in defaults");
   });
+
+  it("keeps proxy service rules ahead of broad direct rule sets", () => {
+    const cfg = config(buildConfigFromProviderNodes(store([]), prefs, null));
+    const broadDirectRules = [
+      "RULE-SET,tencent_domain,DIRECT",
+      "RULE-SET,apple_domain,DIRECT",
+      "RULE-SET,microsoft_domain,DIRECT",
+      "RULE-SET,cn_domain,DIRECT",
+      "RULE-SET,cn_ip,DIRECT,no-resolve",
+    ];
+    const proxyRules = [
+      "DOMAIN-SUFFIX,github.com,PROXY",
+      "DOMAIN-SUFFIX,github.io,PROXY",
+      "DOMAIN-SUFFIX,githubassets.com,PROXY",
+      "DOMAIN-SUFFIX,githubusercontent.com,PROXY",
+      "DOMAIN-SUFFIX,ghcr.io,PROXY",
+      "DOMAIN-SUFFIX,githubcopilot.com,PROXY",
+      "DOMAIN-SUFFIX,google.com,PROXY",
+      "DOMAIN-SUFFIX,googleapis.com,PROXY",
+      "DOMAIN-SUFFIX,googleapis.cn,PROXY",
+      "DOMAIN-SUFFIX,gstatic.com,PROXY",
+      "DOMAIN-SUFFIX,googleusercontent.com,PROXY",
+      "DOMAIN-SUFFIX,googlevideo.com,PROXY",
+      "DOMAIN-SUFFIX,youtube.com,PROXY",
+      "DOMAIN-SUFFIX,youtu.be,PROXY",
+      "DOMAIN-SUFFIX,ytimg.com,PROXY",
+      "DOMAIN-SUFFIX,twitter.com,PROXY",
+      "DOMAIN-SUFFIX,x.com,PROXY",
+      "DOMAIN-SUFFIX,t.co,PROXY",
+      "DOMAIN-SUFFIX,twimg.com,PROXY",
+      "DOMAIN-SUFFIX,telegram.org,PROXY",
+      "DOMAIN-SUFFIX,t.me,PROXY",
+      "DOMAIN-SUFFIX,telegram.me,PROXY",
+      "DOMAIN-SUFFIX,netflix.com,PROXY",
+      "DOMAIN-SUFFIX,netflix.net,PROXY",
+      "DOMAIN-SUFFIX,nflxvideo.net,PROXY",
+      "DOMAIN-SUFFIX,nflximg.net,PROXY",
+      "RULE-SET,github_domain,PROXY",
+      "RULE-SET,google_domain,PROXY",
+      "RULE-SET,youtube_domain,PROXY",
+      "RULE-SET,twitter_domain,PROXY",
+      "RULE-SET,telegram_domain,PROXY",
+      "RULE-SET,netflix_domain,PROXY",
+    ];
+    const firstBroadDirectIdx = Math.min(
+      ...broadDirectRules.map((rule) => cfg.rules.indexOf(rule)),
+    );
+
+    assert.ok(firstBroadDirectIdx >= 0, "expected broad direct rules");
+    for (const rule of proxyRules) {
+      const proxyIdx = cfg.rules.indexOf(rule);
+      assert.ok(proxyIdx >= 0, `expected ${rule}`);
+      assert.ok(
+        proxyIdx < firstBroadDirectIdx,
+        `${rule} must precede broad direct rules`,
+      );
+    }
+  });
 });
 
 describe("buildConfigRules", () => {
@@ -247,17 +305,43 @@ describe("buildConfigRules", () => {
       "DOMAIN-SUFFIX,tencent.com,DIRECT",
       "DOMAIN-SUFFIX,myqcloud.com,DIRECT",
       "DOMAIN-SUFFIX,raycast.com,DIRECT",
-      "RULE-SET,tencent_domain,DIRECT",
-      "RULE-SET,apple_domain,DIRECT",
-      "RULE-SET,microsoft_domain,DIRECT",
-      "RULE-SET,cn_domain,DIRECT",
-      "RULE-SET,cn_ip,DIRECT,no-resolve",
+      "DOMAIN-SUFFIX,github.com,PROXY",
+      "DOMAIN-SUFFIX,github.io,PROXY",
+      "DOMAIN-SUFFIX,githubassets.com,PROXY",
+      "DOMAIN-SUFFIX,githubusercontent.com,PROXY",
+      "DOMAIN-SUFFIX,ghcr.io,PROXY",
+      "DOMAIN-SUFFIX,githubcopilot.com,PROXY",
+      "DOMAIN-SUFFIX,google.com,PROXY",
+      "DOMAIN-SUFFIX,googleapis.com,PROXY",
+      "DOMAIN-SUFFIX,googleapis.cn,PROXY",
+      "DOMAIN-SUFFIX,gstatic.com,PROXY",
+      "DOMAIN-SUFFIX,googleusercontent.com,PROXY",
+      "DOMAIN-SUFFIX,googlevideo.com,PROXY",
+      "DOMAIN-SUFFIX,youtube.com,PROXY",
+      "DOMAIN-SUFFIX,youtu.be,PROXY",
+      "DOMAIN-SUFFIX,ytimg.com,PROXY",
+      "DOMAIN-SUFFIX,twitter.com,PROXY",
+      "DOMAIN-SUFFIX,x.com,PROXY",
+      "DOMAIN-SUFFIX,t.co,PROXY",
+      "DOMAIN-SUFFIX,twimg.com,PROXY",
+      "DOMAIN-SUFFIX,telegram.org,PROXY",
+      "DOMAIN-SUFFIX,t.me,PROXY",
+      "DOMAIN-SUFFIX,telegram.me,PROXY",
+      "DOMAIN-SUFFIX,netflix.com,PROXY",
+      "DOMAIN-SUFFIX,netflix.net,PROXY",
+      "DOMAIN-SUFFIX,nflxvideo.net,PROXY",
+      "DOMAIN-SUFFIX,nflximg.net,PROXY",
       "RULE-SET,github_domain,PROXY",
       "RULE-SET,google_domain,PROXY",
       "RULE-SET,youtube_domain,PROXY",
       "RULE-SET,twitter_domain,PROXY",
       "RULE-SET,telegram_domain,PROXY",
       "RULE-SET,netflix_domain,PROXY",
+      "RULE-SET,tencent_domain,DIRECT",
+      "RULE-SET,apple_domain,DIRECT",
+      "RULE-SET,microsoft_domain,DIRECT",
+      "RULE-SET,cn_domain,DIRECT",
+      "RULE-SET,cn_ip,DIRECT,no-resolve",
       `RULE-SET,geolocation_non_cn,${TOP_GROUP}`,
       "MATCH,DIRECT",
     ]);
