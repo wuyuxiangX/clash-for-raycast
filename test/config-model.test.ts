@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   AUTO_GROUP,
   buildConfigFromProviderNodes,
+  buildConfigRules,
   ConfigPrefs,
   MANUAL_GROUP,
   ProviderNodes,
@@ -22,6 +23,7 @@ interface ProxyGroupConfig {
 
 interface GeneratedConfig {
   "proxy-providers": Record<string, object>;
+  "rule-providers": Record<string, object>;
   "proxy-groups": ProxyGroupConfig[];
   rules: string[];
 }
@@ -186,13 +188,32 @@ describe("buildConfigFromProviderNodes", () => {
     assert.equal(group(cfg, "Picked").filter, "^(live)$");
   });
 
-  it("routes raycast.com DIRECT before the MATCH catch-all", () => {
+  it("adds remote rule providers for the common rules", () => {
+    const cfg = config(buildConfigFromProviderNodes(store([]), prefs, null));
+
+    assert.deepEqual(cfg["rule-providers"].cn_domain, {
+      type: "http",
+      interval: 86400,
+      behavior: "domain",
+      format: "mrs",
+      url: `${prefs.downloadMirror}https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/cn.mrs`,
+    });
+    assert.deepEqual(cfg["rule-providers"].cn_ip, {
+      type: "http",
+      interval: 86400,
+      behavior: "ipcidr",
+      format: "mrs",
+      url: `${prefs.downloadMirror}https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/cn.mrs`,
+    });
+  });
+
+  it("routes raycast.com DIRECT before proxy rule sets", () => {
     const cfg = config(buildConfigFromProviderNodes(store([]), prefs, null));
 
     const directIdx = cfg.rules.indexOf("DOMAIN-SUFFIX,raycast.com,DIRECT");
-    const matchIdx = cfg.rules.indexOf(`MATCH,${TOP_GROUP}`);
+    const proxyIdx = cfg.rules.indexOf("RULE-SET,google_domain,PROXY");
     assert.ok(directIdx >= 0, "expected a raycast.com DIRECT rule");
-    assert.ok(directIdx < matchIdx, "raycast rule must precede MATCH");
+    assert.ok(directIdx < proxyIdx, "raycast rule must precede proxy rules");
   });
 
   it("injects custom rules ahead of the built-in defaults", () => {
@@ -205,8 +226,40 @@ describe("buildConfigFromProviderNodes", () => {
     );
 
     const customIdx = cfg.rules.indexOf("DOMAIN-SUFFIX,example.com,REJECT");
-    const cnIdx = cfg.rules.indexOf("GEOSITE,cn,DIRECT");
+    const adsIdx = cfg.rules.indexOf("RULE-SET,ads_domain,REJECT");
     assert.ok(customIdx >= 0, "expected the custom rule to be present");
-    assert.ok(customIdx < cnIdx, "custom rules must precede built-in defaults");
+    assert.ok(customIdx < adsIdx, "custom rules must precede built-in defaults");
+  });
+});
+
+describe("buildConfigRules", () => {
+  it("returns the full displayed rule order", () => {
+    assert.deepEqual(buildConfigRules(["DOMAIN-SUFFIX,example.com,REJECT"]), [
+      "RULE-SET,private_domain,DIRECT",
+      "RULE-SET,private_ip,DIRECT,no-resolve",
+      "DOMAIN-SUFFIX,example.com,REJECT",
+      "RULE-SET,ads_domain,REJECT",
+      "DOMAIN-SUFFIX,wechat.com,DIRECT",
+      "DOMAIN-SUFFIX,weixin.qq.com,DIRECT",
+      "DOMAIN-SUFFIX,qq.com,DIRECT",
+      "DOMAIN-SUFFIX,qpic.cn,DIRECT",
+      "DOMAIN-SUFFIX,gtimg.com,DIRECT",
+      "DOMAIN-SUFFIX,tencent.com,DIRECT",
+      "DOMAIN-SUFFIX,myqcloud.com,DIRECT",
+      "DOMAIN-SUFFIX,raycast.com,DIRECT",
+      "RULE-SET,tencent_domain,DIRECT",
+      "RULE-SET,apple_domain,DIRECT",
+      "RULE-SET,microsoft_domain,DIRECT",
+      "RULE-SET,cn_domain,DIRECT",
+      "RULE-SET,cn_ip,DIRECT,no-resolve",
+      "RULE-SET,github_domain,PROXY",
+      "RULE-SET,google_domain,PROXY",
+      "RULE-SET,youtube_domain,PROXY",
+      "RULE-SET,twitter_domain,PROXY",
+      "RULE-SET,telegram_domain,PROXY",
+      "RULE-SET,netflix_domain,PROXY",
+      `RULE-SET,geolocation_non_cn,${TOP_GROUP}`,
+      "MATCH,DIRECT",
+    ]);
   });
 });

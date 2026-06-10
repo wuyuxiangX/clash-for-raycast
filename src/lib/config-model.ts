@@ -3,6 +3,34 @@ import { CustomGroup, Store, Subscription } from "./types";
 export const TOP_GROUP = "PROXY";
 export const AUTO_GROUP = "Auto";
 export const MANUAL_GROUP = "Manual";
+export const BUILT_IN_RULES_BEFORE_CUSTOM = [
+  "RULE-SET,private_domain,DIRECT",
+  "RULE-SET,private_ip,DIRECT,no-resolve",
+];
+export const BUILT_IN_RULES_AFTER_CUSTOM = [
+  "RULE-SET,ads_domain,REJECT",
+  "DOMAIN-SUFFIX,wechat.com,DIRECT",
+  "DOMAIN-SUFFIX,weixin.qq.com,DIRECT",
+  "DOMAIN-SUFFIX,qq.com,DIRECT",
+  "DOMAIN-SUFFIX,qpic.cn,DIRECT",
+  "DOMAIN-SUFFIX,gtimg.com,DIRECT",
+  "DOMAIN-SUFFIX,tencent.com,DIRECT",
+  "DOMAIN-SUFFIX,myqcloud.com,DIRECT",
+  "DOMAIN-SUFFIX,raycast.com,DIRECT",
+  "RULE-SET,tencent_domain,DIRECT",
+  "RULE-SET,apple_domain,DIRECT",
+  "RULE-SET,microsoft_domain,DIRECT",
+  "RULE-SET,cn_domain,DIRECT",
+  "RULE-SET,cn_ip,DIRECT,no-resolve",
+  "RULE-SET,github_domain,PROXY",
+  "RULE-SET,google_domain,PROXY",
+  "RULE-SET,youtube_domain,PROXY",
+  "RULE-SET,twitter_domain,PROXY",
+  "RULE-SET,telegram_domain,PROXY",
+  "RULE-SET,netflix_domain,PROXY",
+  `RULE-SET,geolocation_non_cn,${TOP_GROUP}`,
+  "MATCH,DIRECT",
+];
 
 export interface ConfigPrefs {
   mixedPort: number;
@@ -105,6 +133,57 @@ function buildCustomGroup(
   ];
 }
 
+function metaRulesDatUrl(
+  prefs: ConfigPrefs,
+  type: "geosite" | "geoip",
+  name: string,
+): string {
+  return `${prefs.downloadMirror}https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/${type}/${name}.mrs`;
+}
+
+function buildRuleProviders(prefs: ConfigPrefs): Record<string, object> {
+  const domain = (name: string) => ({
+    type: "http",
+    interval: 86400,
+    behavior: "domain",
+    format: "mrs",
+    url: metaRulesDatUrl(prefs, "geosite", name),
+  });
+  const ip = (name: string) => ({
+    type: "http",
+    interval: 86400,
+    behavior: "ipcidr",
+    format: "mrs",
+    url: metaRulesDatUrl(prefs, "geoip", name),
+  });
+
+  return {
+    private_domain: domain("private"),
+    private_ip: ip("private"),
+    ads_domain: domain("category-ads-all"),
+    tencent_domain: domain("tencent"),
+    apple_domain: domain("apple"),
+    microsoft_domain: domain("microsoft"),
+    cn_domain: domain("cn"),
+    cn_ip: ip("cn"),
+    github_domain: domain("github"),
+    google_domain: domain("google"),
+    youtube_domain: domain("youtube"),
+    twitter_domain: domain("twitter"),
+    telegram_domain: domain("telegram"),
+    netflix_domain: domain("netflix"),
+    geolocation_non_cn: domain("geolocation-!cn"),
+  };
+}
+
+export function buildConfigRules(customRules: string[] = []): string[] {
+  return [
+    ...BUILT_IN_RULES_BEFORE_CUSTOM,
+    ...customRules,
+    ...BUILT_IN_RULES_AFTER_CUSTOM,
+  ];
+}
+
 export function buildConfigFromProviderNodes(
   store: Store,
   prefs: ConfigPrefs,
@@ -178,14 +257,8 @@ export function buildConfigFromProviderNodes(
     profile: { "store-selected": true },
     "geox-url": { geosite: geo("geosite.dat"), mmdb: geo("geoip.metadb") },
     "proxy-providers": providers,
+    "rule-providers": buildRuleProviders(prefs),
     "proxy-groups": proxyGroups,
-    rules: [
-      "GEOSITE,category-ads-all,REJECT",
-      ...(store.customRules ?? []),
-      "DOMAIN-SUFFIX,raycast.com,DIRECT",
-      "GEOSITE,cn,DIRECT",
-      "GEOIP,CN,DIRECT,no-resolve",
-      `MATCH,${TOP_GROUP}`,
-    ],
+    rules: buildConfigRules(store.customRules),
   };
 }
