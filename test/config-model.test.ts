@@ -343,7 +343,13 @@ describe("buildConfigRules", () => {
       "RULE-SET,cn_domain,DIRECT",
       "RULE-SET,cn_ip,DIRECT,no-resolve",
       `RULE-SET,geolocation_non_cn,${TOP_GROUP}`,
-      "MATCH,DIRECT",
+      `MATCH,${TOP_GROUP}`,
     ]);
+  });
+
+  it("routes unmatched traffic through the top proxy group", () => {
+    const rules = buildConfigRules();
+
+    assert.equal(rules.at(-1), `MATCH,${TOP_GROUP}`);
   });
 });

@@ -55,7 +55,7 @@ export const BUILT_IN_RULES_AFTER_CUSTOM = [
   "RULE-SET,cn_domain,DIRECT",
   "RULE-SET,cn_ip,DIRECT,no-resolve",
   `RULE-SET,geolocation_non_cn,${TOP_GROUP}`,
-  "MATCH,DIRECT",
+  `MATCH,${TOP_GROUP}`,
 ];
 
 export interface ConfigPrefs {
