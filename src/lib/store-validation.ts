@@ -4,9 +4,8 @@ import { CustomGroup } from "./types";
 export type CustomGroupInput = Omit<CustomGroup, "id"> & { id?: string };
 
 const CUSTOM_GROUP_STRATEGIES = new Set<CustomGroup["strategy"]>([
+  "select",
   "url-test",
-  "fallback",
-  "provider",
 ]);
 
 export const RESERVED_CUSTOM_GROUP_NAMES = new Set([

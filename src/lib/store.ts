@@ -31,7 +31,11 @@ export async function readStore(): Promise<Store> {
     store.customGroups = (store.customGroups ?? []).filter(
       (g) => Array.isArray(g.nodes) && g.nodes.length > 0,
     );
-    store.customGroups.forEach((g) => (g.strategy ??= "url-test"));
+    store.customGroups.forEach((g) => {
+      if (g.strategy === "select") return;
+      g.strategy = "url-test";
+      g.preferredSubscriptionId = undefined;
+    });
     store.customRules ??= [];
     return store;
   } catch (error) {

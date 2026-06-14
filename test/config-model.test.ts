@@ -119,6 +119,34 @@ describe("buildConfigFromProviderNodes", () => {
     assert.equal(picked.proxies, undefined);
   });
 
+  it("builds manual select custom groups from picked nodes", () => {
+    const first = sub("11111111-aaaa", "First");
+    const cfg = config(
+      buildConfigFromProviderNodes(
+        store(
+          [first],
+          [
+            {
+              id: "group-1",
+              name: "Manual Pick",
+              nodes: ["node-a", "node-b"],
+              strategy: "select",
+            },
+          ],
+        ),
+        prefs,
+        provider([[first, ["node-a", "node-b"]]]),
+      ),
+    );
+
+    assert.deepEqual(group(cfg, "Manual Pick"), {
+      name: "Manual Pick",
+      type: "select",
+      use: [providerKey(first)],
+      filter: "^(node-a|node-b)$",
+    });
+  });
+
   it("builds provider-priority groups as hidden per-provider url-tests", () => {
     const first = sub("11111111-aaaa", "First");
     const second = sub("22222222-bbbb", "Second");

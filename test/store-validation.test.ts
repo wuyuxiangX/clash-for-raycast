@@ -20,7 +20,7 @@ describe("normalizeCustomGroup", () => {
         {
           name: "  New Group  ",
           nodes: [" node-a ", "node-a", "node-b", ""],
-          strategy: "fallback",
+          strategy: "select",
           preferredSubscriptionId: "sub-1",
         },
         existing,
@@ -28,7 +28,7 @@ describe("normalizeCustomGroup", () => {
       {
         name: "New Group",
         nodes: ["node-a", "node-b"],
-        strategy: "fallback",
+        strategy: "select",
         preferredSubscriptionId: undefined,
       },
     );
@@ -46,6 +46,20 @@ describe("normalizeCustomGroup", () => {
         existing,
       ).name,
       "Existing",
+    );
+  });
+
+  it("accepts manual select custom groups", () => {
+    assert.equal(
+      normalizeCustomGroup(
+        {
+          name: "Manual Pick",
+          nodes: ["a"],
+          strategy: "select",
+        },
+        existing,
+      ).strategy,
+      "select",
     );
   });
 
@@ -79,6 +93,17 @@ describe("normalizeCustomGroup", () => {
           existing,
         ),
       /Pick at least one node/,
+    );
+  });
+
+  it("rejects hidden legacy strategies", () => {
+    assert.throws(
+      () =>
+        normalizeCustomGroup(
+          { name: "Legacy", nodes: ["a"], strategy: "fallback" },
+          existing,
+        ),
+      /Unsupported custom group strategy/,
     );
   });
 });

@@ -106,6 +106,16 @@ function buildCustomGroup(
   ).map(providerKey);
   const filter = nodesFilter(nodes);
 
+  if (group.strategy === "select") {
+    return [
+      {
+        name: group.name,
+        type: "select",
+        use: relevantKeys,
+        filter,
+      },
+    ];
+  }
   if (group.strategy === "fallback") {
     return [
       {

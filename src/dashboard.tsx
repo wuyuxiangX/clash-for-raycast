@@ -45,11 +45,7 @@ const GROUP_TYPES = new Set(["Selector", "URLTest", "Fallback", "LoadBalance"]);
 /** User-facing label instead of the core's internal group type. */
 function strategyLabel(group: ProxyInfo, custom?: CustomGroup): string {
   if (custom) {
-    return custom.strategy === "url-test"
-      ? "Fastest"
-      : custom.strategy === "provider"
-        ? "Provider Priority"
-        : "Priority";
+    return custom.strategy === "select" ? "Manual Select" : "Always Fastest";
   }
   switch (group.type) {
     case "URLTest":
@@ -72,6 +68,25 @@ const NEW_GROUP_SHORTCUT: Keyboard.Shortcut = {
   modifiers: ["cmd", "shift"],
   key: "n",
 };
+const CUSTOM_GROUP_STRATEGY_ACTIONS: Array<{
+  strategy: "select" | "url-test";
+  title: string;
+  icon: Icon;
+  shortcut: Keyboard.Shortcut;
+}> = [
+  {
+    strategy: "select",
+    title: "Switch to Manual Select",
+    icon: Icon.Checkmark,
+    shortcut: { modifiers: ["cmd"], key: "1" },
+  },
+  {
+    strategy: "url-test",
+    title: "Switch to Always Fastest",
+    icon: Icon.Gauge,
+    shortcut: { modifiers: ["cmd"], key: "2" },
+  },
+];
 const ALL_FILTER = "all";
 
 type ProxyGroupFilter = "all" | "in-use" | "builtin" | "custom";
@@ -114,6 +129,50 @@ async function withToast(
   }
 }
 
+function CustomGroupStrategyActions({
+  custom,
+  onDone,
+}: {
+  custom: CustomGroup;
+  onDone: (strategy: "select" | "url-test") => void;
+}) {
+  async function useStrategy(strategy: "select" | "url-test") {
+    const option = CUSTOM_GROUP_STRATEGY_ACTIONS.find(
+      (item) => item.strategy === strategy,
+    );
+    const title = option?.title.replace(/^Switch to /, "") ?? "Strategy";
+    const saved = await withToast(`Strategy → ${title}`, async (toast) => {
+      const store = await saveCustomGroup({
+        ...custom,
+        strategy,
+        preferredSubscriptionId: undefined,
+      });
+      updateApplyStoreToast(
+        toast,
+        await applyStore(store),
+        `Strategy → ${title}`,
+      );
+    });
+    if (saved) onDone(strategy);
+  }
+
+  return (
+    <ActionPanel.Section title="Custom Group Strategy">
+      {CUSTOM_GROUP_STRATEGY_ACTIONS.filter(
+        (option) => option.strategy !== custom.strategy,
+      ).map((option) => (
+        <Action
+          key={option.strategy}
+          title={option.title}
+          icon={option.icon}
+          shortcut={option.shortcut}
+          onAction={() => useStrategy(option.strategy)}
+        />
+      ))}
+    </ActionPanel.Section>
+  );
+}
+
 function latencyAccessory(delay: number | undefined): List.Item.Accessory {
   if (delay === undefined) return { text: "—" };
   if (delay === 0)
@@ -128,23 +187,32 @@ function lastDelay(node: ProxyInfo | undefined): number | undefined {
   return last?.delay;
 }
 
-/** Fastest first; untested and timed-out nodes sink to the bottom. */
-function byDelay(a: ProxyInfo, b: ProxyInfo): number {
-  const norm = (d: number | undefined) =>
-    d === undefined || d === 0 ? Infinity : d;
-  return norm(lastDelay(a)) - norm(lastDelay(b));
+function sortableDelay(delay: number | undefined): number {
+  return delay === undefined || delay === 0 ? Infinity : delay;
 }
 
 /** Second-level page: pick a node inside one proxy group. */
 function GroupSelect({
   group,
+  custom,
   onChanged,
 }: {
   group: string;
+  custom?: CustomGroup;
   onChanged: () => void;
 }) {
-  const { pop } = useNavigation();
+  const [currentStrategy, setCurrentStrategy] = useState<"select" | "url-test">(
+    custom?.strategy === "select" ? "select" : "url-test",
+  );
+  const [delayCache, setDelayCache] = useState<Map<string, number>>(
+    () => new Map(),
+  );
   const [nodeFilter, setNodeFilter] = useState(ALL_FILTER);
+  useEffect(() => {
+    if (custom) {
+      setCurrentStrategy(custom.strategy === "select" ? "select" : "url-test");
+    }
+  }, [custom]);
   const { data, isLoading, revalidate } = useCachedPromise(
     async (groupName: string) => {
       const api = await getApi();
@@ -200,23 +268,44 @@ function GroupSelect({
     },
     [group],
   );
+  useEffect(() => {
+    if (!data) return;
+    setDelayCache((prev) => {
+      let next: Map<string, number> | undefined;
+      for (const section of data.sections) {
+        for (const node of section.nodes) {
+          const delay = lastDelay(node);
+          if (delay === undefined || prev.get(node.name) === delay) continue;
+          next ??= new Map(prev);
+          next.set(node.name, delay);
+        }
+      }
+      return next ?? prev;
+    });
+  }, [data]);
 
   // A manual pick is only valid (and only sticks) when the node is a *direct*
   // member of a Selector group. Expanded subgroup nodes can't be selected on
   // this group.
-  const manual = data?.type === "Selector";
+  const manual = custom
+    ? currentStrategy === "select"
+    : data?.type === "Selector";
   const visibleSections =
     data?.sections.filter(
       (section) => nodeFilter === ALL_FILTER || section.id === nodeFilter,
     ) ?? [];
+
+  function effectiveDelay(node: ProxyInfo): number | undefined {
+    return lastDelay(node) ?? delayCache.get(node.name);
+  }
 
   async function select(name: string) {
     await withToast(`Switched to ${name}`, async () => {
       const api = await getApi();
       await api.select(group, name);
     });
+    await revalidate();
     onChanged();
-    pop();
   }
 
   async function testLatency() {
@@ -251,51 +340,92 @@ function GroupSelect({
         ) : null
       }
     >
+      {custom && (
+        <List.Section title="Mode">
+          <List.Item
+            title={
+              currentStrategy === "select" ? "Manual Select" : "Always Fastest"
+            }
+            icon={currentStrategy === "select" ? Icon.Checkmark : Icon.Gauge}
+            accessories={[
+              {
+                tag:
+                  currentStrategy === "select"
+                    ? { value: "Manual", color: Color.Blue }
+                    : { value: "Fastest", color: Color.Green },
+              },
+            ]}
+            actions={
+              <ActionPanel>
+                <CustomGroupStrategyActions
+                  custom={{ ...custom, strategy: currentStrategy }}
+                  onDone={(strategy) => {
+                    setCurrentStrategy(strategy);
+                    onChanged();
+                  }}
+                />
+                <Action
+                  title="Refresh"
+                  icon={Icon.ArrowClockwise}
+                  shortcut={Keyboard.Shortcut.Common.Refresh}
+                  onAction={() => revalidate()}
+                />
+              </ActionPanel>
+            }
+          />
+        </List.Section>
+      )}
       {visibleSections.map((section) => {
         const canSelect = manual && section.selectable;
         return (
           <List.Section key={section.title} title={section.title}>
-            {[...section.nodes].sort(byDelay).map((node) => {
-              const current = manual
-                ? data.now === node.name
-                : data.exit === node.name;
-              return (
-                <List.Item
-                  key={`${section.title}/${node.name}`}
-                  title={node.name}
-                  subtitle={node.type}
-                  icon={
-                    current
-                      ? { source: Icon.CheckCircle, tintColor: Color.Green }
-                      : Icon.Circle
-                  }
-                  accessories={[latencyAccessory(lastDelay(node))]}
-                  actions={
-                    <ActionPanel>
-                      {canSelect && (
+            {[...section.nodes]
+              .sort(
+                (a, b) =>
+                  sortableDelay(effectiveDelay(a)) -
+                  sortableDelay(effectiveDelay(b)),
+              )
+              .map((node) => {
+                const current = manual
+                  ? data.now === node.name
+                  : data.exit === node.name;
+                return (
+                  <List.Item
+                    key={`${section.title}/${node.name}`}
+                    title={node.name}
+                    subtitle={node.type}
+                    icon={
+                      current
+                        ? { source: Icon.CheckCircle, tintColor: Color.Green }
+                        : Icon.Circle
+                    }
+                    accessories={[latencyAccessory(effectiveDelay(node))]}
+                    actions={
+                      <ActionPanel>
+                        {canSelect && (
+                          <Action
+                            title="Select Node"
+                            icon={Icon.Checkmark}
+                            onAction={() => select(node.name)}
+                          />
+                        )}
                         <Action
-                          title="Select Node"
-                          icon={Icon.Checkmark}
-                          onAction={() => select(node.name)}
+                          title="Test Latency"
+                          icon={Icon.Gauge}
+                          shortcut={TEST_LATENCY_SHORTCUT}
+                          onAction={testLatency}
                         />
-                      )}
-                      <Action
-                        title="Test Latency"
-                        icon={Icon.Gauge}
-                        shortcut={TEST_LATENCY_SHORTCUT}
-                        onAction={testLatency}
-                      />
-                      <Action
-                        title="Refresh"
-                        icon={Icon.ArrowClockwise}
-                        shortcut={Keyboard.Shortcut.Common.Refresh}
-                        onAction={() => revalidate()}
-                      />
-                    </ActionPanel>
-                  }
-                />
-              );
-            })}
+                        <Action
+                          title="Refresh"
+                          icon={Icon.ArrowClockwise}
+                          shortcut={Keyboard.Shortcut.Common.Refresh}
+                          onAction={() => revalidate()}
+                        />
+                      </ActionPanel>
+                    }
+                  />
+                );
+              })}
           </List.Section>
         );
       })}
@@ -367,7 +497,7 @@ function RouteSwitcher({ onChanged }: { onChanged: () => void }) {
   );
 }
 
-/** Final step of group creation: name + strategy for the picked nodes. */
+/** Final step of group creation: name the picked nodes. */
 function GroupMetaForm({
   existing,
   nodes,
@@ -378,12 +508,6 @@ function GroupMetaForm({
   onDone: () => void;
 }) {
   const { pop } = useNavigation();
-  const [strategy, setStrategy] = useState<string>(
-    existing?.strategy ?? "url-test",
-  );
-  const { data: subs } = usePromise(async () =>
-    (await readStore()).subscriptions.filter((s) => s.enabled),
-  );
   return (
     <Form
       navigationTitle={existing ? "Edit Custom Group" : "New Custom Group"}
@@ -391,11 +515,7 @@ function GroupMetaForm({
         <ActionPanel>
           <Action.SubmitForm
             title={existing ? "Save Group" : "Create Group"}
-            onSubmit={async (values: {
-              name: string;
-              strategy: string;
-              preferred?: string;
-            }) => {
+            onSubmit={async (values: { name: string }) => {
               const name = values.name.trim();
               if (!name) {
                 await showToast({
@@ -411,10 +531,10 @@ function GroupMetaForm({
                     id: existing?.id,
                     name,
                     nodes,
-                    strategy: values.strategy as CustomGroup["strategy"],
+                    strategy: existing?.strategy ?? "url-test",
                     preferredSubscriptionId:
-                      values.strategy === "provider"
-                        ? values.preferred
+                      existing?.strategy === "provider"
+                        ? existing.preferredSubscriptionId
                         : undefined,
                   });
                   updateApplyStoreToast(
@@ -439,61 +559,14 @@ function GroupMetaForm({
         placeholder="e.g. Singapore"
         defaultValue={existing?.name}
       />
-      <Form.Dropdown
-        id="strategy"
-        title="Strategy"
-        value={strategy}
-        onChange={setStrategy}
-      >
-        <Form.Dropdown.Item
-          value="url-test"
-          title="Always Fastest"
-          icon={Icon.Gauge}
-        />
-        <Form.Dropdown.Item
-          value="fallback"
-          title="Failover by Pick Order"
-          icon={Icon.List}
-        />
-        <Form.Dropdown.Item
-          value="provider"
-          title="Prefer a Provider"
-          icon={Icon.Star}
-        />
-      </Form.Dropdown>
-      {strategy === "provider" && (
-        <Form.Dropdown
-          id="preferred"
-          title="Preferred Provider"
-          defaultValue={existing?.preferredSubscriptionId ?? subs?.[0]?.id}
-          info="Use this provider's picks first; fall back to others only if all fail."
-        >
-          {subs?.map((sub) => (
-            <Form.Dropdown.Item key={sub.id} value={sub.id} title={sub.name} />
-          ))}
-        </Form.Dropdown>
-      )}
-      <Form.Description
-        text={
-          strategy === "url-test"
-            ? "Always routes through the fastest pick."
-            : strategy === "fallback"
-              ? "Uses picks in order; first one alive wins."
-              : "Prefers the chosen provider; others only on failure."
-        }
-      />
-      <Form.Description
-        title={`Picked Nodes · ${nodes.length}`}
-        text="Esc to add or remove picks."
-      />
     </Form>
   );
 }
 
 /**
  * Create / edit a custom group by picking nodes from a list — Enter toggles,
- * pick order defines fallback priority. Search narrows; "Pick All Shown"
- * bulk-selects the current matches.
+ * pick order defines fallback priority. Search narrows; bulk actions can pick
+ * or unpick the current matches.
  */
 function CustomGroupPicker({
   existing,
@@ -550,7 +623,7 @@ function CustomGroupPicker({
           />
         )}
         <Action.Push
-          title={`Continue with ${picked.length} Nodes…`}
+          title="Continue"
           icon={Icon.ArrowRight}
           shortcut={{ modifiers: ["cmd"], key: "return" }}
           target={
@@ -588,12 +661,12 @@ function CustomGroupPicker({
     <List
       isLoading={isLoading}
       navigationTitle={existing ? `Edit ${existing.name}` : "Pick Nodes"}
-      searchBarPlaceholder="Search nodes, Enter to pick, ⌘⏎ to continue…"
+      searchBarPlaceholder="Search nodes…"
       onSearchTextChange={setSearch}
       filtering={false}
     >
       {pickedShown.length > 0 && (
-        <List.Section title={`Picked (${picked.length})`}>
+        <List.Section title="Picked">
           {pickedShown.map((name) => (
             <List.Item
               key={`picked-${name}`}
@@ -1089,7 +1162,11 @@ export default function Dashboard() {
                     title="Open Group (View Nodes)"
                     icon={Icon.List}
                     target={
-                      <GroupSelect group={group.name} onChanged={revalidate} />
+                      <GroupSelect
+                        group={group.name}
+                        custom={custom}
+                        onChanged={revalidate}
+                      />
                     }
                   />
                   {!inUse && (

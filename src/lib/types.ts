@@ -13,17 +13,16 @@ export interface Subscription {
 
 /**
  * A user-defined proxy group over hand-picked nodes.
+ * - select: manually choose one of the picked nodes
  * - url-test: automatically use the fastest of the picked nodes
- * - fallback: try the picked nodes in order, first alive wins
- * - provider: partition picked nodes by source subscription; use the
- *   preferred provider's nodes (fastest within) while alive, then the rest
+ * - fallback/provider: legacy generated modes kept for config compatibility
  */
 export interface CustomGroup {
   id: string;
   name: string;
   /** Node names in pick order (the order is the priority for fallback). */
   nodes: string[];
-  strategy: "url-test" | "fallback" | "provider";
+  strategy: "select" | "url-test" | "fallback" | "provider";
   /** Subscription whose nodes are tried first (provider strategy only). */
   preferredSubscriptionId?: string;
 }
