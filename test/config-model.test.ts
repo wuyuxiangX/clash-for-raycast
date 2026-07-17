@@ -19,6 +19,22 @@ interface ProxyGroupConfig {
   use?: string[];
   filter?: string;
   hidden?: boolean;
+  url?: string;
+  interval?: number;
+  timeout?: number;
+  lazy?: boolean;
+  "max-failed-times"?: number;
+  tolerance?: number;
+}
+
+interface ProxyProviderConfig {
+  "health-check"?: {
+    enable: boolean;
+    url: string;
+    interval: number;
+    timeout: number;
+    lazy: boolean;
+  };
 }
 
 interface GeneratedConfig {
@@ -76,6 +92,15 @@ function group(cfg: GeneratedConfig, name: string): ProxyGroupConfig {
   const found = cfg["proxy-groups"].find((item) => item.name === name);
   assert.ok(found, `expected group ${name}`);
   return found;
+}
+
+function proxyProvider(
+  cfg: GeneratedConfig,
+  sub: Subscription,
+): ProxyProviderConfig {
+  const found = cfg["proxy-providers"][providerKey(sub)];
+  assert.ok(found, `expected provider ${sub.name}`);
+  return found as ProxyProviderConfig;
 }
 
 describe("buildConfigFromProviderNodes", () => {
@@ -188,8 +213,41 @@ describe("buildConfigFromProviderNodes", () => {
       filter: "^(second-a|second-b)$",
       hidden: true,
       url: prefs.latencyTestUrl,
-      interval: 300,
+      interval: 60,
+      timeout: 5000,
+      lazy: false,
+      "max-failed-times": 1,
       tolerance: 50,
+    });
+  });
+
+  it("uses active health checks for built-in auto groups and providers", () => {
+    const first = sub("11111111-aaaa", "First");
+    const cfg = config(
+      buildConfigFromProviderNodes(
+        store([first]),
+        prefs,
+        provider([[first, ["node-a"]]]),
+      ),
+    );
+
+    assert.deepEqual(group(cfg, AUTO_GROUP), {
+      name: AUTO_GROUP,
+      type: "url-test",
+      use: [providerKey(first)],
+      url: prefs.latencyTestUrl,
+      interval: 60,
+      timeout: 5000,
+      lazy: false,
+      "max-failed-times": 1,
+      tolerance: 50,
+    });
+    assert.deepEqual(proxyProvider(cfg, first)["health-check"], {
+      enable: true,
+      url: prefs.latencyTestUrl,
+      interval: 60,
+      timeout: 5000,
+      lazy: false,
     });
   });
 
@@ -213,7 +271,18 @@ describe("buildConfigFromProviderNodes", () => {
       ),
     );
 
-    assert.equal(group(cfg, "Picked").filter, "^(live)$");
+    assert.deepEqual(group(cfg, "Picked"), {
+      name: "Picked",
+      type: "url-test",
+      use: [providerKey(first)],
+      filter: "^(live)$",
+      url: prefs.latencyTestUrl,
+      interval: 60,
+      timeout: 5000,
+      lazy: false,
+      "max-failed-times": 1,
+      tolerance: 50,
+    });
   });
 
   it("adds remote rule providers for the common rules", () => {

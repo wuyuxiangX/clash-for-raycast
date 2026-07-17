@@ -76,8 +76,23 @@ export function providerKey(sub: Subscription): string {
   return `sub-${sub.id.slice(0, 8)}`;
 }
 
-const urlTestExtra = (url: string) => ({ url, interval: 300, tolerance: 50 });
-const fallbackExtra = (url: string) => ({ url, interval: 300 });
+const HEALTH_CHECK_INTERVAL = 60;
+const HEALTH_CHECK_TIMEOUT = 5000;
+const MAX_FAILED_TIMES = 1;
+const URL_TEST_TOLERANCE = 50;
+
+const groupHealthCheckExtra = (url: string) => ({
+  url,
+  interval: HEALTH_CHECK_INTERVAL,
+  timeout: HEALTH_CHECK_TIMEOUT,
+  lazy: false,
+  "max-failed-times": MAX_FAILED_TIMES,
+});
+const urlTestExtra = (url: string) => ({
+  ...groupHealthCheckExtra(url),
+  tolerance: URL_TEST_TOLERANCE,
+});
+const fallbackExtra = groupHealthCheckExtra;
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -241,9 +256,9 @@ export function buildConfigFromProviderNodes(
       "health-check": {
         enable: true,
         url: testUrl,
-        interval: 300,
-        timeout: 5000,
-        lazy: true,
+        interval: HEALTH_CHECK_INTERVAL,
+        timeout: HEALTH_CHECK_TIMEOUT,
+        lazy: false,
       },
     };
   }
