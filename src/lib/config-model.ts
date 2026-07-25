@@ -16,7 +16,7 @@ export const BUILT_IN_RULES_AFTER_CUSTOM = [
   "DOMAIN-SUFFIX,gtimg.com,DIRECT",
   "DOMAIN-SUFFIX,tencent.com,DIRECT",
   "DOMAIN-SUFFIX,myqcloud.com,DIRECT",
-  "DOMAIN-SUFFIX,raycast.com,DIRECT",
+  "DOMAIN-SUFFIX,raycast.com,PROXY",
   "DOMAIN-SUFFIX,github.com,PROXY",
   "DOMAIN-SUFFIX,github.io,PROXY",
   "DOMAIN-SUFFIX,githubassets.com,PROXY",

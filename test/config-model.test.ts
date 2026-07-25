@@ -304,13 +304,13 @@ describe("buildConfigFromProviderNodes", () => {
     });
   });
 
-  it("routes raycast.com DIRECT before proxy rule sets", () => {
+  it("routes raycast.com PROXY before proxy rule sets", () => {
     const cfg = config(buildConfigFromProviderNodes(store([]), prefs, null));
 
-    const directIdx = cfg.rules.indexOf("DOMAIN-SUFFIX,raycast.com,DIRECT");
+    const raycastIdx = cfg.rules.indexOf("DOMAIN-SUFFIX,raycast.com,PROXY");
     const proxyIdx = cfg.rules.indexOf("RULE-SET,google_domain,PROXY");
-    assert.ok(directIdx >= 0, "expected a raycast.com DIRECT rule");
-    assert.ok(directIdx < proxyIdx, "raycast rule must precede proxy rules");
+    assert.ok(raycastIdx >= 0, "expected a raycast.com PROXY rule");
+    assert.ok(raycastIdx < proxyIdx, "raycast rule must precede proxy rules");
   });
 
   it("injects custom rules ahead of the built-in defaults", () => {
@@ -401,7 +401,7 @@ describe("buildConfigRules", () => {
       "DOMAIN-SUFFIX,gtimg.com,DIRECT",
       "DOMAIN-SUFFIX,tencent.com,DIRECT",
       "DOMAIN-SUFFIX,myqcloud.com,DIRECT",
-      "DOMAIN-SUFFIX,raycast.com,DIRECT",
+      "DOMAIN-SUFFIX,raycast.com,PROXY",
       "DOMAIN-SUFFIX,github.com,PROXY",
       "DOMAIN-SUFFIX,github.io,PROXY",
       "DOMAIN-SUFFIX,githubassets.com,PROXY",
